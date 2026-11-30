@@ -605,6 +605,27 @@ describe('system font stacks', () => {
   })
 
   it('should not generate metric fallbacks for emoji families in the stack', async () => {
+    const result = await transformStack(`.font-sans { font-family: 'Inter', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', ui-sans-serif }`)
+
+    expect(result).toContain(`font-family: 'Inter', "Inter Fallback: Segoe UI"`)
+    expect(fallbackNames(result)).not.toContainEqual(expect.stringMatching(/Emoji/))
+  })
+
+  it('should not promote families declared after the first generic family', async () => {
+    const result = await transformStack(`.font-sans { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji' }`)
+
+    expect(result).toContain(`font-family: 'Inter', "Inter Fallback: Segoe UI", "Inter Fallback: Helvetica Neue"`)
+    expect(fallbackNames(result)).not.toContainEqual(expect.stringMatching(/Emoji|Segoe UI Symbol/))
+  })
+
+  it('should keep families declared before the first generic family', async () => {
+    const result = await transformStack(`.font-sans { font-family: 'Inter', Roboto, sans-serif, 'Segoe UI Symbol' }`)
+
+    expect(fallbackNames(result)).toContain('Inter Fallback: Roboto')
+    expect(fallbackNames(result)).not.toContain('Inter Fallback: Segoe UI Symbol')
+  })
+
+  async function transformStack(code: string) {
     const provider = () => Object.assign(
       () => ({
         resolveFont: () => ({
@@ -627,21 +648,14 @@ describe('system font stacks', () => {
       normalizeFontData: faces => faces as FontFaceData[],
     })
 
-    const result = await transform(
-      `.font-sans { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji' }`,
-      {
-        resolveFontFace: (family, fallbackOptions) => resolver(family, undefined, fallbackOptions),
-      },
-    )
+    return transform(code, {
+      resolveFontFace: (family, fallbackOptions) => resolver(family, undefined, fallbackOptions),
+    })
+  }
 
-    const fallbackNames = [
-      ...result.matchAll(/font-family: "(Inter Fallback: [^"]+)"/g),
+  function fallbackNames(css: string) {
+    return [
+      ...css.matchAll(/font-family: "(Inter Fallback: [^"]+)"/g),
     ].map(match => match[1])
-    expect(fallbackNames).not.toContainEqual(expect.stringMatching(/Emoji/))
-    expect(fallbackNames).toContain('Inter Fallback: Segoe UI Symbol')
-    expect(fallbackNames).toEqual(expect.arrayContaining([
-      'Inter Fallback: Segoe UI',
-      'Inter Fallback: Helvetica Neue',
-    ]))
-  })
+  }
 })
